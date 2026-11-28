@@ -4,7 +4,9 @@ from .models import Category, Tag, Post, Comment
 
 @admin.register(Category)
 class CategoryAdmin(admin.ModelAdmin):
-    list_display = ('name', 'slug')
+    list_display = ('name', 'section', 'slug')
+    list_filter = ('section',)
+    list_editable = ('section',)
     prepopulated_fields = {'slug': ('name',)}
     search_fields = ('name',)
 
@@ -18,9 +20,11 @@ class TagAdmin(admin.ModelAdmin):
 
 @admin.register(Post)
 class PostAdmin(admin.ModelAdmin):
+    change_list_template = 'admin/main/post/change_list.html'
     list_display = ('title', 'author', 'category', 'status', 'published_at', 'created_at')
     list_filter = ('status', 'category', 'tags', 'created_at')
     search_fields = ('title', 'excerpt', 'content')
+    prepopulated_fields = {'slug': ('title',)}
     filter_horizontal = ('tags',)
     date_hierarchy = 'created_at'
     list_editable = ('status',)

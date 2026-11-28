@@ -4,24 +4,35 @@ from django.conf import settings
 from django.db import models
 from django.urls import reverse
 from django.utils import timezone
-from slugify import slugify  # <-- новый импорт
+from slugify import slugify
 
 
 class Category(models.Model):
+    SECTION_NEWS = 'news'
+    SECTION_REVIEW = 'review'
+    SECTION_CHOICES = [
+        (SECTION_NEWS, 'Новости'),
+        (SECTION_REVIEW, 'Обзоры'),
+    ]
+
     name = models.CharField('Название', max_length=100, unique=True)
     slug = models.SlugField('Slug', max_length=100, unique=True, blank=True)
+    section = models.CharField(
+        'Раздел', max_length=20,
+        choices=SECTION_CHOICES, default=SECTION_NEWS,
+    )
 
     class Meta:
         verbose_name = 'Категория'
         verbose_name_plural = 'Категории'
-        ordering = ['name']
+        ordering = ['section', 'name']
 
     def __str__(self):
-        return self.name
+        return f'[{self.get_section_display()}] {self.name}'
 
     def save(self, *args, **kwargs):
         if not self.slug:
-            self.slug = slugify(self.name, allow_unicode=True)
+            self.slug = slugify(self.name)
         super().save(*args, **kwargs)
 
     def get_absolute_url(self):
@@ -42,7 +53,7 @@ class Tag(models.Model):
 
     def save(self, *args, **kwargs):
         if not self.slug:
-            self.slug = slugify(self.name, allow_unicode=True)
+            self.slug = slugify(self.name)
         super().save(*args, **kwargs)
 
     def get_absolute_url(self):
@@ -98,21 +109,11 @@ class Post(models.Model):
         return reverse('post_detail', kwargs={'slug': self.slug})
 
     def get_content_html(self):
-        """Рендер Markdown в HTML с подсветкой кода и таблицами."""
         return markdown.markdown(
             self.content,
-            extensions=[
-                'fenced_code',     # ```код```
-                'codehilite',      # подсветка синтаксиса (Pygments)
-                'tables',          # таблицы
-                'toc',             # якоря для заголовков (опционально)
-                'nl2br',           # перенос строки = <br>
-            ],
+            extensions=['fenced_code', 'codehilite', 'tables', 'toc', 'nl2br'],
             extension_configs={
-                'codehilite': {
-                    'css_class': 'codehilite',
-                    'guess_lang': False,
-                },
+                'codehilite': {'css_class': 'codehilite', 'guess_lang': False},
             },
         )
 

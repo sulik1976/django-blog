@@ -17,6 +17,9 @@ HEADERS = {
     "Accept-Language": "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7",
 }
 
+# ═══════════════════════════════════════════════════════════════
+# НАСТРОЙКИ ИСТОЧНИКОВ
+# ═══════════════════════════════════════════════════════════════
 SITES = {
     "lenta": {
         "name": "Lenta.ru",
@@ -77,6 +80,74 @@ STUB_IMAGE_PATTERNS = [
     r'share', r'social', r'og-image', r'no-image', r'noimage',
 ]
 
+# ═══════════════════════════════════════════════════════════════
+# КАТЕГОРИЗАЦИЯ ПО КЛЮЧЕВЫМ СЛОВАМ
+# ═══════════════════════════════════════════════════════════════
+CATEGORY_KEYWORDS = {
+    'Политика': [
+        'путин', 'трамп', 'зеленск', 'нато', 'кремль', 'госдум', 'мид',
+        'санкц', 'парламент', 'выбор', 'президент', 'правительств', 'депутат',
+        'лавров', 'песков', 'захаров', 'байден', 'макрон', 'шольц',
+    ],
+    'Экономика': [
+        'рубл', 'доллар', 'евро', 'биржа', 'цен', 'банк', 'инфляц',
+        'бюджет', 'нефт', 'газ', 'акци', 'валют', 'налог', 'кредит',
+        'ипотек', 'ставк', 'цб ', 'бирж',
+    ],
+    'Общество': [
+        'школ', 'врач', 'больниц', 'семь', 'дет', 'пенси', 'выплат',
+        'социал', 'жител', 'образован', 'студент', 'учител', 'родител',
+        'медицин', 'здоров', 'культур', 'театр', 'музе',
+    ],
+    'Происшествия': [
+        'умер', 'погиб', 'авар', 'пожар', 'дтп', 'убийств', 'взрыв',
+        'катастроф', 'теракт', 'задержан', 'арест', 'суд ', 'мвд',
+        'уголовн', 'преступ', 'нападен', 'ограблен', 'мошенник',
+    ],
+    'Наука': [
+        'учён', 'исследован', 'наук', 'открыт', 'космос', 'нейросет',
+        'ии ', 'искусственн', 'технолог', 'спутник', 'марс', 'луна',
+        'телескоп', 'эксперимент', 'изобретен',
+    ],
+    'Авто': [
+        'авто', 'машин', 'кроссовер', 'двигател', 'бензин', 'дорог',
+        'электромобил', 'бпла', 'дрон', 'водител', 'гаи', 'дпс',
+        'пробк', 'трасс', 'автомобил', 'такси',
+    ],
+}
+
+
+def guess_category(title, default_category):
+    """Определяет категорию по ключевым словам в заголовке (только news)."""
+    title_lower = title.lower()
+    for cat_name, keywords in CATEGORY_KEYWORDS.items():
+        if any(kw in title_lower for kw in keywords):
+            category, _ = Category.objects.get_or_create(
+                name=cat_name,
+                defaults={'section': 'news'},
+            )
+            return category
+    return default_category
+
+
+def _transliterate(text):
+    """Простая транслитерация для slug."""
+    mapping = {
+        'а': 'a', 'б': 'b', 'в': 'v', 'г': 'g', 'д': 'd', 'е': 'e', 'ё': 'yo',
+        'ж': 'zh', 'з': 'z', 'и': 'i', 'й': 'y', 'к': 'k', 'л': 'l', 'м': 'm',
+        'н': 'n', 'о': 'o', 'п': 'p', 'р': 'r', 'с': 's', 'т': 't', 'у': 'u',
+        'ф': 'f', 'х': 'kh', 'ц': 'ts', 'ч': 'ch', 'ш': 'sh', 'щ': 'shch',
+        'ъ': '', 'ы': 'y', 'ь': '', 'э': 'e', 'ю': 'yu', 'я': 'ya',
+    }
+    result = []
+    for char in text.lower():
+        result.append(mapping.get(char, char))
+    return re.sub(r'[^a-z0-9-]+', '-', ''.join(result)).strip('-')
+
+
+# ═══════════════════════════════════════════════════════════════
+# УТИЛИТЫ
+# ═══════════════════════════════════════════════════════════════
 
 def is_photo_caption(text):
     return any(re.match(p, text.strip(), re.IGNORECASE) for p in PHOTO_CAPTION_PATTERNS)
@@ -117,7 +188,6 @@ def extract_img_src(img, base_url):
 
 
 def find_cover_image(soup, config, link, rss_entry=None):
-    # 1. Явный селектор
     cover_tag = config.get("cover_tag")
     if cover_tag:
         tag_name, class_name = cover_tag
@@ -134,7 +204,6 @@ def find_cover_image(soup, config, link, rss_entry=None):
                 if src and not is_stub_image(src):
                     return src
 
-    # 2. Внутри контейнера с текстом
     for tag_name, class_name in config.get("text_tags", []):
         container = soup.find(tag_name, class_=class_name)
         if not container:
@@ -144,7 +213,6 @@ def find_cover_image(soup, config, link, rss_entry=None):
             if src and not is_stub_image(src):
                 return src
 
-    # 2.5. Универсально: внутри role="article" или itemprop="articleBody"
     for selector in [
         {"name": "div", "attrs": {"role": "article"}},
         {"name": "div", "attrs": {"itemprop": "articleBody"}},
@@ -157,14 +225,12 @@ def find_cover_image(soup, config, link, rss_entry=None):
                 if src and not is_stub_image(src):
                     return src
 
-    # 3. itemprop="image"
     img = soup.find("img", attrs={"itemprop": "image"})
     if img:
         src = extract_img_src(img, link)
         if src and not is_stub_image(src):
             return src
 
-    # 4. Общие классы
     for cls in ("article__image", "article-image", "picture__image", "article_image"):
         img = soup.find("img", class_=cls)
         if img:
@@ -172,7 +238,6 @@ def find_cover_image(soup, config, link, rss_entry=None):
             if src and not is_stub_image(src):
                 return src
 
-    # 5. <article>
     article = soup.find("article")
     if article:
         for img in article.find_all("img"):
@@ -180,14 +245,12 @@ def find_cover_image(soup, config, link, rss_entry=None):
             if src and not is_stub_image(src):
                 return src
 
-    # 6. og:image
     og_img = soup.find("meta", property="og:image")
     if og_img and og_img.get("content"):
         url = og_img["content"]
         if not is_stub_image(url):
             return url
 
-    # 7. RSS-медиа
     if rss_entry:
         media = rss_entry.get("media_content")
         if media and isinstance(media, list) and media[0].get("url"):
@@ -234,7 +297,6 @@ def get_news_links_rss(site_key):
 def extract_text(soup, config, rss_desc):
     text_parts = []
 
-    # 1. По селекторам
     for tag_name, class_name in config.get("text_tags", []):
         elements = soup.find_all(tag_name, class_=class_name)
         if not elements:
@@ -258,7 +320,6 @@ def extract_text(soup, config, rss_desc):
         if text_parts:
             break
 
-    # 2. Универсально: role="article" или itemprop="articleBody"
     if not text_parts:
         for selector in [
             {"name": "div", "attrs": {"role": "article"}},
@@ -281,7 +342,6 @@ def extract_text(soup, config, rss_desc):
             if text_parts:
                 break
 
-    # 3. Самый большой <div>
     if not text_parts:
         best_div = None
         best_len = 0
@@ -351,7 +411,10 @@ def parse_full_article(article_data, site_key):
 
 
 def get_or_create_default_category():
-    category, _ = Category.objects.get_or_create(name="Новости", defaults={'slug': 'novosti'})
+    category, _ = Category.objects.get_or_create(
+        name="Новости",
+        defaults={'section': 'news'},
+    )
     return category
 
 
@@ -382,7 +445,7 @@ def import_news_to_django(site_key="lenta", author_username="sulik"):
     default_tags = get_or_create_default_tags(config["name"])
 
     print(f"🌐 Источник: {config['name']}")
-    print(f"📂 Категория: {default_category.name}")
+    print(f"📂 Категория по умолчанию: {default_category.name}")
     print(f"🏷️  Теги: {', '.join(t.name for t in default_tags)}\n")
 
     articles_data = get_news_links_rss(site_key)
@@ -409,6 +472,10 @@ def import_news_to_django(site_key="lenta", author_username="sulik"):
             skipped_no_cover += 1
             continue
 
+        # 🎯 Автоопределение рубрики по заголовку
+        category = guess_category(article['title'], default_category)
+        print(f"  📂 Рубрика: {category.name}")
+
         excerpt_text = re.sub(r'[#*>`_\[\]]', '', article['text_md'])[:200].strip()
 
         post = Post(
@@ -417,7 +484,7 @@ def import_news_to_django(site_key="lenta", author_username="sulik"):
             excerpt=excerpt_text + "..." if excerpt_text else "",
             author=author,
             status='draft',
-            category=default_category,
+            category=category,
         )
 
         try:
