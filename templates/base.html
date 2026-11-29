@@ -112,9 +112,20 @@
         {% block content %}{% endblock %}
     </main>
 
-    <footer class="footer-custom text-center py-3 mt-5">
-        <div class="container">
-            &copy; {% now "Y" %} МойБлог. Django + PostgreSQL.
+    {# ─── Подвал: только «О блоге» (компактный) ─── #}
+    <footer class="footer-custom mt-5">
+        <div class="container py-3">
+            <div class="footer-about-wrap">
+                <p class="footer-about mb-0">
+                    <span class="footer-heading d-inline">ℹ О блоге:</span>
+                    Автоматический новостной агрегатор на Django&nbsp;+&nbsp;PostgreSQL.
+                    Собирает свежие новости из Lenta, RT, РГ, РИА Новости.
+                </p>
+            </div>
+
+            <div class="footer-copy mt-2">
+                &copy; {% now "Y" %} МойБлог. Django + PostgreSQL.
+            </div>
         </div>
     </footer>
 
