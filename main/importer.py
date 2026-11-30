@@ -18,54 +18,42 @@ HEADERS = {
 }
 
 # ═══════════════════════════════════════════════════════════════
-# НАСТРОЙКИ ИСТОЧНИКОВ
+# ФЕДЕРАЛЬНЫЕ ИСТОЧНИКИ
 # ═══════════════════════════════════════════════════════════════
 SITES = {
     "lenta": {
         "name": "Lenta.ru",
-        "rss_url": "https://lenta.ru/rss",
-        "title_tag": ("h1", "topic-body__titles"),
-        "text_tags": [("p", "topic-body__content-text")],
-        "cover_tag": ("img", "picture__image"),
+        "rss_url": "https://lenta.ru/rss/news",
+        "title_tag": ("h1", "topic-body__title"),
+        "text_tags": [("div", "topic-body__content")],
+        "cover_tag": ("div", "topic-body__title-image"),
     },
     "rt": {
-        "name": "RT",
+        "name": "RT на русском",
         "rss_url": "https://russian.rt.com/rss",
-        "title_tag": ("h1", "article__heading"),
-        "text_tags": [
-            ("div", "article__text"),
-            ("div", "article__text-paragraph"),
-        ],
-        "cover_tag": None,
+        "title_tag": ("h1", None),
+        "text_tags": [("div", "article__text")],
+        "cover_tag": ("div", "article__cover"),
     },
     "rg": {
         "name": "Российская газета",
         "rss_url": "https://rg.ru/xml/index.xml",
-        "title_tag": ("h1", "article__title"),
-        "text_tags": [
-            ("div", "article__text"),
-            ("div", "text-content"),
-        ],
-        "cover_tag": ("img", "article__image"),
+        "title_tag": ("h1", None),
+        "text_tags": [("div", "article__text")],
+        "cover_tag": None,
     },
     "ria": {
         "name": "РИА Новости",
         "rss_url": "https://ria.ru/export/rss2/archive/index.xml",
-        "title_tag": ("h1", "article__title"),
-        "text_tags": [
-            ("div", "article__text"),
-            ("div", "article__body"),
-        ],
-        "cover_tag": ("img", "article__image"),
+        "title_tag": ("h1", None),
+        "text_tags": [("div", "article__body")],
+        "cover_tag": None,
     },
-    "iz": {
+    "izvestia": {
         "name": "Известия",
         "rss_url": "https://iz.ru/xml/rss/all.xml",
-        "title_tag": ("h1", "article_title"),
-        "text_tags": [
-            ("div", "article_text"),
-            ("div", "text-ib"),
-        ],
+        "title_tag": ("h1", None),
+        "text_tags": [("div", "article__body")],
         "cover_tag": None,
     },
 }
@@ -92,7 +80,7 @@ CATEGORY_KEYWORDS = {
     'Экономика': [
         'рубл', 'доллар', 'евро', 'биржа', 'цен', 'банк', 'инфляц',
         'бюджет', 'нефт', 'газ', 'акци', 'валют', 'налог', 'кредит',
-        'ипотек', 'ставк', 'цб ', 'бирж',
+        'ипотек', 'ставк', 'бирж', 'долг',
     ],
     'Общество': [
         'школ', 'врач', 'больниц', 'семь', 'дет', 'пенси', 'выплат',
@@ -118,7 +106,6 @@ CATEGORY_KEYWORDS = {
 
 
 def guess_category(title, default_category):
-    """Определяет категорию по ключевым словам в заголовке (только news)."""
     title_lower = title.lower()
     for cat_name, keywords in CATEGORY_KEYWORDS.items():
         if any(kw in title_lower for kw in keywords):
@@ -128,21 +115,6 @@ def guess_category(title, default_category):
             )
             return category
     return default_category
-
-
-def _transliterate(text):
-    """Простая транслитерация для slug."""
-    mapping = {
-        'а': 'a', 'б': 'b', 'в': 'v', 'г': 'g', 'д': 'd', 'е': 'e', 'ё': 'yo',
-        'ж': 'zh', 'з': 'z', 'и': 'i', 'й': 'y', 'к': 'k', 'л': 'l', 'м': 'm',
-        'н': 'n', 'о': 'o', 'п': 'p', 'р': 'r', 'с': 's', 'т': 't', 'у': 'u',
-        'ф': 'f', 'х': 'kh', 'ц': 'ts', 'ч': 'ch', 'ш': 'sh', 'щ': 'shch',
-        'ъ': '', 'ы': 'y', 'ь': '', 'э': 'e', 'ю': 'yu', 'я': 'ya',
-    }
-    result = []
-    for char in text.lower():
-        result.append(mapping.get(char, char))
-    return re.sub(r'[^a-z0-9-]+', '-', ''.join(result)).strip('-')
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -273,6 +245,10 @@ def find_cover_image(soup, config, link, rss_entry=None):
     return ""
 
 
+# ═══════════════════════════════════════════════════════════════
+# RSS
+# ═══════════════════════════════════════════════════════════════
+
 def get_news_links_rss(site_key):
     config = SITES[site_key]
     try:
@@ -294,132 +270,85 @@ def get_news_links_rss(site_key):
     return articles
 
 
-def extract_text(soup, config, rss_desc):
-    text_parts = []
+# ═══════════════════════════════════════════════════════════════
+# ИЗВЛЕЧЕНИЕ ПОЛНОГО ТЕКСТА СТАТЬИ
+# ═══════════════════════════════════════════════════════════════
 
+def extract_text(soup, config, rss_desc=""):
+    """Достаёт полный текст статьи по селекторам из config['text_tags']."""
     for tag_name, class_name in config.get("text_tags", []):
-        elements = soup.find_all(tag_name, class_=class_name)
-        if not elements:
+        container = soup.find(tag_name, class_=class_name) if class_name else soup.find(tag_name)
+        if not container:
             continue
-        for el in elements:
-            if el.name in ("div", "section", "article"):
-                inner_ps = el.find_all("p")
-                if inner_ps:
-                    for p in inner_ps:
-                        txt = p.get_text(separator=" ", strip=True)
-                        if txt and not is_photo_caption(txt) and len(txt) > 15:
-                            text_parts.append(txt)
-                else:
-                    txt = el.get_text(separator=" ", strip=True)
-                    if txt and not is_photo_caption(txt) and len(txt) > 40:
-                        text_parts.append(txt)
-            else:
-                txt = el.get_text(separator=" ", strip=True)
-                if txt and not is_photo_caption(txt) and len(txt) > 15:
-                    text_parts.append(txt)
-        if text_parts:
-            break
 
-    if not text_parts:
-        for selector in [
-            {"name": "div", "attrs": {"role": "article"}},
-            {"name": "div", "attrs": {"itemprop": "articleBody"}},
-            {"name": "article", "attrs": {}},
-        ]:
-            container = soup.find(**selector)
-            if not container:
+        paragraphs = []
+        for p in container.find_all(["p", "h2", "h3", "blockquote"]):
+            text = p.get_text(" ", strip=True)
+            if not text or is_photo_caption(text):
                 continue
-            inner_ps = container.find_all("p")
-            if inner_ps:
-                for p in inner_ps:
-                    txt = p.get_text(separator=" ", strip=True)
-                    if txt and not is_photo_caption(txt) and len(txt) > 15:
-                        text_parts.append(txt)
-            if not text_parts:
-                txt = container.get_text(separator=" ", strip=True)
-                if txt and len(txt) > 100:
-                    text_parts.append(txt)
-            if text_parts:
-                break
+            paragraphs.append(text)
 
-    if not text_parts:
-        best_div = None
-        best_len = 0
-        for div in soup.find_all("div"):
-            if len(div.find_all("a")) > 10 or len(div.find_all("script")) > 2:
-                continue
-            txt = div.get_text(separator=" ", strip=True)
-            if len(txt) > best_len and len(txt) < 20000:
-                best_len = len(txt)
-                best_div = div
-        if best_div:
-            inner_ps = best_div.find_all("p")
-            if inner_ps:
-                for p in inner_ps:
-                    txt = p.get_text(separator=" ", strip=True)
-                    if txt and not is_photo_caption(txt) and len(txt) > 15:
-                        text_parts.append(txt)
-            if not text_parts:
-                txt = best_div.get_text(separator=" ", strip=True)
-                if txt and len(txt) > 100:
-                    text_parts.append(txt)
+        if paragraphs:
+            return "\n\n".join(paragraphs)
 
-    seen = set()
-    unique = []
-    for t in text_parts:
-        if t not in seen:
-            seen.add(t)
-            unique.append(t)
-    return "\n\n".join(unique)
+    # Fallback: описание из RSS
+    if rss_desc:
+        clean = re.sub(r'<[^>]+>', '', rss_desc).strip()
+        if clean:
+            return clean
+
+    return ""
 
 
 def parse_full_article(article_data, site_key):
+    """Загружает страницу и извлекает полный текст (для портфолио-демо)."""
     config = SITES[site_key]
     title = article_data['title']
     link = article_data['link']
     rss_desc = article_data['rss_description']
     rss_entry = article_data.get('rss_entry')
 
-    text_md = ""
-    cover_url = ""
-
     try:
-        response = requests.get(link, headers=HEADERS, timeout=10)
+        response = requests.get(link, headers=HEADERS, timeout=15)
         response.raise_for_status()
         response.encoding = "utf-8"
         soup = BeautifulSoup(response.text, "html.parser")
-
-        full_text = extract_text(soup, config, rss_desc)
-        full_text = re.sub(r'[ \t]+', ' ', full_text)
-
-        if full_text and len(full_text) > 50:
-            text_md = text_to_markdown(full_text)
-        else:
-            clean_rss = re.sub(r'<[^>]+>', '', rss_desc)
-            text_md = text_to_markdown(clean_rss.strip())
-
-        cover_url = find_cover_image(soup, config, link, rss_entry)
-
-        print(f"  📄 Текст: {len(full_text)} симв., обложка: {'есть' if cover_url else 'нет'}")
-
     except Exception as e:
-        print(f"  ⚠️ HTML недоступен ({e}). Используем RSS.")
-        clean_rss = re.sub(r'<[^>]+>', '', rss_desc)
-        text_md = text_to_markdown(clean_rss.strip())
+        print(f"  ❌ Не удалось загрузить статью: {e}")
+        return None
 
-    return {"title": title, "text_md": text_md, "cover_url": cover_url, "source_url": link}
+    text = extract_text(soup, config, rss_desc)
+    if not text:
+        print("  ⚠️ Не удалось извлечь текст — пропускаем.")
+        return None
 
+    text_md = text_to_markdown(text)
+    cover_url = find_cover_image(soup, config, link, rss_entry)
+
+    print(f"  📄 Текст: {len(text)} симв., обложка: {'есть' if cover_url else 'нет'}")
+
+    return {
+        "title": title,
+        "text_md": text_md,
+        "cover_url": cover_url,
+        "source_url": link,
+    }
+
+
+# ═══════════════════════════════════════════════════════════════
+# СОХРАНЕНИЕ В DJANGO
+# ═══════════════════════════════════════════════════════════════
 
 def get_or_create_default_category():
     category, _ = Category.objects.get_or_create(
-        name="Новости",
+        name="Общество",
         defaults={'section': 'news'},
     )
     return category
 
 
 def get_or_create_default_tags(site_name):
-    tag_names = ["новости", site_name, "Россия", "мир"]
+    tag_names = ["новости", site_name]
     tags = []
     for name in tag_names:
         tag, _ = Tag.objects.get_or_create(name=name)
@@ -452,7 +381,7 @@ def import_news_to_django(site_key="lenta", author_username="sulik"):
     print(f"Найдено новостей в ленте: {len(articles_data)}\n")
 
     if not articles_data:
-        print("❌ Новостей нет. Возможно, RSS недоступен с этого сервера.")
+        print("❌ Новостей нет. Возможно, RSS недоступен.")
         return
 
     created_count = 0
@@ -462,6 +391,8 @@ def import_news_to_django(site_key="lenta", author_username="sulik"):
         print(f"[{i}/{len(articles_data)}] {data['title']}")
 
         article = parse_full_article(data, site_key)
+        if not article:
+            continue
 
         if Post.objects.filter(title=article['title']).exists():
             print("  ⏩ Уже есть в базе.")
@@ -472,7 +403,6 @@ def import_news_to_django(site_key="lenta", author_username="sulik"):
             skipped_no_cover += 1
             continue
 
-        # 🎯 Автоопределение рубрики по заголовку
         category = guess_category(article['title'], default_category)
         print(f"  📂 Рубрика: {category.name}")
 
@@ -485,6 +415,7 @@ def import_news_to_django(site_key="lenta", author_username="sulik"):
             author=author,
             status='draft',
             category=category,
+            source_url=article.get('source_url', ''),
         )
 
         try:
